@@ -1,0 +1,17 @@
+Serial=8276
+
+A.finding=R3 GigabitEthernet0/2 for LAN 3 was not enabled in OSPF process 50 area 0, so LAN 1 and LAN 2 could reach R3 but could not reach devices in LAN 3.
+A.fix=Enabled GigabitEthernet0/2 on R3 in OSPF process 50 area 0.
+A.verify=R3 show ip ospf interface brief ; PC1 ping 10.1.3.254 ; PC1 ipconfig ; R2 show ip ospf neighbor ; R2 show ip ospf interface brief ; R2 show ip route ospf
+
+B.finding=PC3 had the wrong default gateway configured as 10.1.2.254 instead of 10.1.2.1, so it could not reach the SVR.
+B.fix=Changed the default gateway on PC3 to 10.1.2.1.
+B.verify=PC3 ping 10.1.3.254 ; PC3 ipconfig
+
+C.finding=The VTY security policy on R1 was misconfigured because the access-class name was entered incorrectly, allowing unauthorized Telnet access.
+C.fix=Corrected the VTY access-class on R1 to use the standard ACL PERMIT-ADMIN, which permits only PC1.
+C.verify=PC1 telnet to R1 successful ; PC3 telnet to R1 denied ; R1 show run | include class ; R1 show access-list ; R1 show tcp brief
+
+D.finding=R1 NAT was misconfigured because NAT-ACCESS identified the wrong inside networks and the PAT pool used the wrong public address range.
+D.fix=Corrected NAT-ACCESS to include 10.1.2.0/24 and 10.1.3.0/24 only, and corrected the PAT pool to 209.165.201.225-209.165.201.229/29. Static NAT for SVR remained 209.165.201.230.
+D.verify=PC1 ping 8.8.8.8 ; SVR web browser to 8.8.8.8 ; PC4 ping 8.8.8.8 ; R1 show ip access-list ; R1 show ip nat translation ; R1 show ip nat statistic

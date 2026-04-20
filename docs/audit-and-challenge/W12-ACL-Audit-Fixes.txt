@@ -1,0 +1,11 @@
+findings1=BLOCK_POLICY is applied on EDGE GigabitEthernet0/0 instead of GigabitEthernet0/1 closest to LAN-A
+fix1=no ip access-group BLOCK_POLICY out
+verify1=show ip interface gigabitethernet0/0 -> no outbound access list shown
+
+findings2=BLOCK_POLICY is applied in the wrong direction; LAN-A traffic should be filtered inbound on GigabitEthernet0/1
+fix2=ip access-group BLOCK_POLICY in
+verify2=show ip interface gigabitethernet0/1 -> inbound access list is BLOCK_POLICY
+
+findings3=ACL rule order is incorrect because deny ip any any is before permit tcp port 22 and deny tcp port 80
+fix3=no deny ip any any
+verify3=show access-lists BLOCK_POLICY -> deny ip any any is not listed before specific entries

@@ -1,0 +1,801 @@
+Perfect. Here is a **full sample SBA practice run** for your **U = 74** and **username = jawi0004**, in the **order you should do it**.
+
+I kept explanations very short and only beside important lines.
+
+Two quick notes before you start:
+
+* In the sample sheet, **“access list number SAMPLE” is not a real ACL number**. For practice, use **ACL 10**. In the real SBA, use the exact number they give you.
+* The VM LAN line in the paper has a typo. Use **CORE g0/0/2 = 172.30.16.2/28**.
+
+---
+
+# 0) Values you will use
+
+Use these everywhere:
+
+```text
+EDGE g0/0/0 = 203.0.113.74/24
+EDGE g0/0/1 = 198.18.74.1/29
+EDGE Lo74    = 10.0.74.74/25
+
+CORE g0/0/1 = 198.18.74.2/29
+CORE g0/0/0 = 192.168.74.2/27
+CORE g0/0/2 = 172.30.16.2/28
+
+PC = 192.168.74.10/27
+PC DNS = 192.0.2.53
+PC GW  = 192.168.74.2
+
+VM = 172.30.16.4/28
+VM DNS = 192.0.2.53
+VM GW  = 172.30.16.2
+
+Remote next hop = 203.0.113.254
+TFTP = 192.0.2.69
+WEB  = 192.0.2.80
+DNS  = 192.0.2.53
+```
+
+---
+
+# 1) Before you start
+
+## On the PC
+
+Create the two required files on Desktop.
+
+If PowerShell:
+
+```powershell
+New-Item "$env:USERPROFILE\Desktop\SAMPLE-NAT-jawi0004.txt" -ItemType File -Force
+New-Item "$env:USERPROFILE\Desktop\SAMPLE-ACL-jawi0004.txt" -ItemType File -Force
+```
+
+Open **TFTP64** and set the log file name to:
+
+```text
+jawi0004-syslog.txt
+```
+
+Then erase configs and reload both routers first.
+
+---
+
+# 2) EDGE — Task 1 basic device settings
+
+Stay on **console** on EDGE for the rest of the SBA.
+
+```cisco
+enable
+write erase
+reload
+```
+
+After reload:
+
+```cisco
+enable
+configure terminal
+hostname jawi0004-sample-EDGE
+no ip domain-lookup
+enable secret class
+
+username jawi0004 privilege 15 secret adminpass
+username cisco privilege 15 secret cisco
+
+ip domain-name sample.org
+crypto key generate rsa modulus 1024
+ip ssh version 2
+
+service timestamps log datetime msec localtime
+logging host 192.168.74.10 transport udp port 514
+logging trap informational
+
+ntp master 3
+
+ip http server
+ip http secure-server
+ip http authentication local
+
+no ip tftp source-interface
+
+interface g0/0/0
+ description TO-REMOTE
+ ip address 203.0.113.74 255.255.255.0
+ no shutdown
+exit
+
+interface g0/0/1
+ description TO-CORE
+ ip address 198.18.74.1 255.255.255.248
+ no shutdown
+exit
+
+interface loopback74
+ description LOU-LAN
+ ip address 10.0.74.74 255.255.255.128
+exit
+
+line con 0
+ logging synchronous
+ exec-timeout 0 0
+exit
+
+line vty 0 4
+ login local
+ transport input telnet ssh
+ logging synchronous
+exit
+
+end
+write memory
+clock set HH:MM:SS MONTH DAY YEAR
+```
+
+Replace the clock line with today’s real time and date.
+
+Example only:
+
+```cisco
+clock set 14:10:00 APR 13 2026
+```
+
+Check quickly:
+
+```cisco
+show ip interface brief
+show ip ssh
+show ntp status
+show logging | include Logging to|udp
+```
+
+---
+
+# 3) SSH from EDGE to CORE
+
+From EDGE:
+
+```cisco
+ping 198.18.74.2
+ssh -l cisco 198.18.74.2
+```
+
+Password:
+
+```text
+cisco
+```
+
+After you get into CORE:
+
+```cisco
+terminal monitor
+```
+
+---
+
+# 4) CORE — Task 1 basic device settings
+
+Do this from the **SSH session**.
+
+```cisco
+enable
+write erase
+reload
+```
+
+Reconnect from EDGE after reload:
+
+```cisco
+ssh -l cisco 198.18.74.2
+```
+
+Then configure CORE:
+
+```cisco
+enable
+configure terminal
+hostname jawi0004-sample-CORE
+no ip domain-lookup
+enable secret class
+
+username jawi0004 privilege 15 secret adminpass
+username cisco privilege 15 secret cisco
+
+ip domain-name sample.org
+crypto key generate rsa modulus 1024
+ip ssh version 2
+
+service timestamps log datetime msec localtime
+logging host 192.168.74.10 transport udp port 514
+logging trap informational
+
+ntp server 198.18.74.1
+
+ip http server
+ip http secure-server
+ip http authentication local
+
+no ip tftp source-interface
+
+interface g0/0/1
+ description TO-EDGE
+ ip address 198.18.74.2 255.255.255.248
+ no shutdown
+exit
+
+interface g0/0/0
+ description TO-PC-LAN
+ ip address 192.168.74.2 255.255.255.224
+ no shutdown
+exit
+
+interface g0/0/2
+ description TO-VM-LAN
+ ip address 172.30.16.2 255.255.255.240
+ no shutdown
+exit
+
+line con 0
+ logging synchronous
+ exec-timeout 0 0
+exit
+
+line vty 0 4
+ login local
+ transport input telnet ssh
+ logging synchronous
+exit
+
+end
+write memory
+```
+
+Check:
+
+```cisco
+show ip interface brief
+show ip ssh
+show ntp status
+show logging | include Logging to|udp
+```
+
+---
+
+# 5) PC addressing
+
+Set the PC NIC manually to:
+
+```text
+IP address: 192.168.74.10
+Mask:       255.255.255.224
+Gateway:    192.168.74.2
+DNS:        192.0.2.53
+```
+
+---
+
+# 6) VM addressing
+
+If the VM is Linux, use:
+
+```bash
+sudo ip addr flush dev eth0
+sudo ip addr add 172.30.16.4/28 dev eth0
+sudo ip link set eth0 up
+sudo ip route add default via 172.30.16.2
+echo "nameserver 192.0.2.53" | sudo tee /etc/resolv.conf
+```
+
+Verify:
+
+```bash
+ip addr show dev eth0
+ip route
+cat /etc/resolv.conf
+ping -c 4 172.30.16.2
+```
+
+If your NIC is not `eth0`, replace it with the real name from:
+
+```bash
+ip a
+```
+
+---
+
+# 7) Task 2 — OSPFv2
+
+## EDGE OSPF
+
+Back on EDGE console:
+
+```cisco
+enable
+configure terminal
+
+ip route 0.0.0.0 0.0.0.0 g0/0/0 203.0.113.254 74
+! fully specified default route, AD = 74
+
+router ospf 74
+ router-id 74.0.0.0
+ auto-cost reference-bandwidth 1000
+ passive-interface default
+ default-information originate
+exit
+
+interface g0/0/1
+ ip ospf 74 area 0
+ no ip ospf passive-interface
+exit
+
+interface loopback74
+ ip ospf 74 area 0
+ ip ospf network point-to-point
+ ! makes loopback show /25 not /32
+exit
+
+end
+write memory
+```
+
+## CORE OSPF
+
+From the SSH session into CORE:
+
+```cisco
+enable
+configure terminal
+
+router ospf 74
+ router-id 0.0.0.74
+ auto-cost reference-bandwidth 1000
+ passive-interface default
+exit
+
+interface g0/0/1
+ ip ospf 74 area 0
+ no ip ospf passive-interface
+ ip ospf priority 74
+ ! CORE should become DR on transit LAN
+exit
+
+interface g0/0/0
+ ip ospf 74 area 0
+ ip ospf network point-to-point
+ ! prevents DR election here
+exit
+
+interface g0/0/2
+ ip ospf 74 area 0
+ ip ospf priority 0
+ ! should never become DR
+exit
+
+end
+write memory
+```
+
+## OSPF checks
+
+On EDGE:
+
+```cisco
+show ip ospf neighbor
+show ip ospf interface brief
+show ip ospf interface g0/0/1
+show ip route static
+show ip route ospf
+show ip protocols
+show ip ospf | include Reference
+```
+
+On CORE:
+
+```cisco
+show ip ospf neighbor
+show ip ospf interface brief
+show ip ospf interface g0/0/2
+show ip route ospf
+show ip protocols
+show ip ospf | include Reference
+```
+
+Quick reachability tests:
+
+On EDGE:
+
+```cisco
+ping 198.18.74.2
+ping 192.168.74.10
+ping 172.30.16.4
+```
+
+On CORE:
+
+```cisco
+ping 198.18.74.1
+ping 203.0.113.254
+ping 192.0.2.69
+```
+
+---
+
+# 8) Run the x-remote.py OSPF collection
+
+Your YAML already uses:
+
+```text
+output_file: SAMPLE-OSPF-jawi0004.txt
+```
+
+Run it from the PC in the folder where `x_remote.py` and `sample-ospf.yaml` are.
+
+Example:
+
+```bash
+python3 x_remote.py sample-ospf.yaml
+```
+
+If you are using Windows PowerShell:
+
+```powershell
+python .\x_remote.py .\sample-ospf.yaml
+```
+
+Make sure the output file is created and not empty.
+
+---
+
+# 9) Task 3 — NAT on EDGE
+
+Only the **PC LAN** should be translated.
+
+## EDGE NAT config
+
+On EDGE:
+
+```cisco
+enable
+configure terminal
+
+access-list 10 permit 192.168.74.0 0.0.0.31
+access-list 10 deny any
+! only PC LAN should be translated
+
+interface g0/0/1
+ ip nat inside
+exit
+
+interface g0/0/0
+ ip nat outside
+exit
+
+ip nat inside source list 10 interface g0/0/0 overload
+! PAT using exit interface
+
+end
+write memory
+```
+
+## NAT tests from PC
+
+From the PC, create these two connections first so they appear in NAT translations:
+
+### HTTP connection to WEB server
+
+If browser is easiest, open:
+
+```text
+http://192.0.2.80
+```
+
+Or PowerShell:
+
+```powershell
+curl http://192.0.2.80
+```
+
+### SSH connection to TFTP server
+
+From the PC:
+
+```powershell
+ssh cisco@192.0.2.69
+```
+
+You just need the connection attempt to appear in NAT.
+
+## NAT verification on EDGE
+
+```cisco
+show ip nat statistics
+show ip nat translations
+show ip access-lists
+```
+
+## Save NAT proof into the Desktop file
+
+Open `SAMPLE-NAT-jawi0004.txt` and paste:
+
+```text
+=== CO3 – NAT Verification ===
+```
+
+Then paste the outputs of:
+
+```cisco
+show ip nat statistics
+show ip nat translations
+show ip access-lists
+```
+
+---
+
+# 10) Task 4 — Extended ACL
+
+Use best practice: place the ACL **close to the source**, so apply it on **CORE g0/0/0 inbound**.
+
+Destination should be the **remote server network 192.0.2.0/24**.
+
+## CORE ACL config
+
+From CORE SSH:
+
+```cisco
+enable
+configure terminal
+
+ip access-list extended PC-ACCESS
+ deny tcp 192.168.74.0 0.0.0.31 192.0.2.0 0.0.0.255 eq 23
+ ! deny telnet from PC LAN to REMOTE
+
+ deny tcp 192.168.74.0 0.0.0.31 192.0.2.0 0.0.0.255 eq 80
+ ! deny HTTP from PC LAN to REMOTE
+
+ deny udp 192.168.74.0 0.0.0.31 192.0.2.0 0.0.0.255 eq 53
+ ! deny normal DNS lookups
+
+ deny tcp 192.168.74.0 0.0.0.31 192.0.2.0 0.0.0.255 eq 53
+ ! deny TCP DNS too, just in case
+
+ permit ip any any
+ ! allow all other traffic
+exit
+
+interface g0/0/0
+ ip access-group PC-ACCESS in
+exit
+
+end
+write memory
+```
+
+## ACL tests from PC
+
+You need **each ACE to get at least one hit**.
+
+### Telnet deny hit
+
+From PC:
+
+```powershell
+telnet 192.0.2.69 23
+```
+
+### HTTP deny hit
+
+From PC:
+
+```powershell
+curl http://192.0.2.80
+```
+
+### DNS deny hit
+
+From PC:
+
+```powershell
+nslookup www.cnap.cst 192.0.2.53
+```
+
+### Permit hit
+
+From PC:
+
+```powershell
+ping 192.0.2.69
+```
+
+## ACL verification on CORE
+
+```cisco
+show ip access-list PC-ACCESS
+show ip interface g0/0/0 | include access
+```
+
+## Save ACL proof into the Desktop file
+
+Open `SAMPLE-ACL-jawi0004.txt` and paste:
+
+```text
+=== CO4 – ACL Verification ===
+```
+
+Then paste the outputs of:
+
+```cisco
+show ip access-list PC-ACCESS
+show ip interface g0/0/0 | include access
+```
+
+---
+
+# 11) TFTP submissions
+
+## From EDGE — copy run-config to TFTP
+
+```cisco
+copy running-config tftp:
+```
+
+When asked:
+
+```text
+Address or name of remote host? 192.0.2.69
+Destination filename? jawi0004-sample-EDGE-run.txt
+```
+
+## From CORE — copy run-config to TFTP
+
+```cisco
+copy running-config tftp:
+```
+
+When asked:
+
+```text
+Address or name of remote host? 192.0.2.69
+Destination filename? jawi0004-sample-CORE-run.txt
+```
+
+## Upload the OSPF, NAT, ACL, and syslog files from the PC
+
+Put these files into the TFTP root folder or upload them the way your lab PC is set up:
+
+```text
+SAMPLE-OSPF-jawi0004.txt
+SAMPLE-NAT-jawi0004.txt
+SAMPLE-ACL-jawi0004.txt
+jawi0004-syslog.txt
+```
+
+Then verify in TFTP64 that none of them are **0 bytes**.
+
+---
+
+# 12) Fast final verification checklist
+
+## EDGE
+
+```cisco
+show ip interface brief
+show ip route
+show ip route ospf
+show ip nat statistics
+show ip nat translations
+show ip access-lists
+show ip ssh
+show ntp status
+show logging | include Logging to|udp
+```
+
+## CORE
+
+```cisco
+show ip interface brief
+show ip ospf neighbor
+show ip route ospf
+show ip access-list PC-ACCESS
+show ip interface g0/0/0 | include access
+show ip ssh
+show ntp status
+show logging | include Logging to|udp
+```
+
+## PC
+
+Test these:
+
+```powershell
+ping 192.168.74.2
+ping 192.0.2.69
+ssh cisco@192.0.2.69
+curl http://192.0.2.80
+nslookup www.cnap.cst 192.0.2.53
+```
+
+## VM
+
+```bash
+ping -c 4 172.30.16.2
+ping -c 4 192.168.74.10
+```
+
+---
+
+# 13) Cleanup at the very end only
+
+Do this only when you are completely finished and told to clean up.
+
+## EDGE
+
+```cisco
+enable
+write erase
+```
+
+## CORE
+
+```cisco
+enable
+write erase
+```
+
+Then leave:
+
+* EDGE console open
+* CORE SSH session open
+
+Do **not** unplug cables.
+Do **not** reboot PC.
+Do **not** reload routers unless told.
+
+---
+
+# Very short memory version
+
+## EDGE
+
+```cisco
+g0/0/0 = 203.0.113.74/24
+g0/0/1 = 198.18.74.1/29
+lo74    = 10.0.74.74/25
+default route fully specified AD 74
+OSPF 74 router-id 74.0.0.0
+NAT on EDGE only
+inside = g0/0/1
+outside = g0/0/0
+PAT only for 192.168.74.0/27
+```
+
+## CORE
+
+```cisco
+g0/0/1 = 198.18.74.2/29
+g0/0/0 = 192.168.74.2/27
+g0/0/2 = 172.30.16.2/28
+OSPF 74 router-id 0.0.0.74
+g0/0/1 priority 74
+g0/0/0 network point-to-point
+g0/0/2 priority 0
+ACL goes on g0/0/0 in
+```
+
+## PC
+
+```text
+192.168.74.10/27
+GW 192.168.74.2
+DNS 192.0.2.53
+```
+
+## VM
+
+```text
+172.30.16.4/28
+GW 172.30.16.2
+DNS 192.0.2.53
+```
+
+If you want, next I’ll turn this into a **1-page exam cheat sheet** with only the exact command blocks, no extra text.
