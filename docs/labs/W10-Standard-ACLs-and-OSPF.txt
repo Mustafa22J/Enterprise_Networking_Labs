@@ -1,0 +1,970 @@
+Absolutely. Here is the **full lab from Step 0 to the end**, with **U = 74** and **username = jawi0004**, laid out in order and ready to copy/paste. I’m following the lab requirements and placement logic from your uploaded lab file. 
+
+Use these device names if your lab expects them:
+
+* `jawi0004-CORE`
+* `jawi0004-EDGE`
+* `jawi0004-ALS`
+
+If your current hostnames are different, the commands still work.
+
+---
+
+# Step 0 — Address plan for U = 74
+
+These are the addresses you will use throughout the lab. The lab says EDGE gets first usable, CORE gets last usable, VM gets last usable, PC gets first usable, and ALS SVI gets second-last usable. 
+
+* CORE–EDGE transit: `198.18.74.0/30`
+
+  * EDGE Gi0/0/1 = `198.18.74.1/30`
+  * CORE Gi0/0/0 = `198.18.74.2/30`
+
+* VM subnet: `198.18.74.32/28`
+
+  * EDGE Gi0/0/2 = `198.18.74.33/28`
+  * VM host = `198.18.74.46/28`
+  * GW for VM = `198.18.74.33`
+
+* PC subnet and management VLAN: `198.18.74.128/26`
+
+  * PC host = `198.18.74.129/26`
+  * ALS Vlan1 = `198.18.74.189/26`
+  * CORE Gi0/0/1 = `198.18.74.190/26`
+  * GW for PC and ALS = `198.18.74.190`
+
+* Remote network: `203.0.113.0/24`
+
+  * EDGE Gi0/0/0 = `203.0.113.74/24`
+  * Remote gateway = `203.0.113.254`
+
+* TFTP server:
+
+  * `192.0.2.69/24`
+
+---
+
+# Step 1 — Create the submission file
+
+Create this on your desktop:
+
+```text
+w10-jawi0004.txt
+```
+
+You will later paste your verification outputs into it and copy it to the TFTP server.
+
+---
+
+# Step 2 — Base configuration on all Cisco devices
+
+Do this on each device first.
+
+## On CORE
+
+```bash
+enable
+configure terminal
+hostname jawi0004-CORE
+enable secret class
+no ip domain-lookup
+ip domain-name cnap.cst
+username cisco privilege 15 secret cisco
+crypto key generate rsa modulus 1024
+ip ssh version 2
+ipv6 unicast-routing
+no ip tftp source-interface
+line con 0
+ logging synchronous
+ exec-timeout 0 0
+exit
+line vty 0 4
+ transport input telnet ssh
+ login local
+exit
+end
+write memory
+```
+
+## On EDGE
+
+```bash
+enable
+configure terminal
+hostname jawi0004-EDGE
+enable secret class
+no ip domain-lookup
+ip domain-name cnap.cst
+username cisco privilege 15 secret cisco
+crypto key generate rsa modulus 1024
+ip ssh version 2
+ipv6 unicast-routing
+no ip tftp source-interface
+line con 0
+ logging synchronous
+ exec-timeout 0 0
+exit
+line vty 0 4
+ transport input telnet ssh
+ login local
+exit
+end
+write memory
+```
+
+## On ALS
+
+```bash
+enable
+configure terminal
+hostname jawi0004-ALS
+enable secret class
+no ip domain-lookup
+ip domain-name cnap.cst
+username cisco privilege 15 secret cisco
+crypto key generate rsa modulus 1024
+ip ssh version 2
+vtp mode transparent
+line con 0
+ logging synchronous
+ exec-timeout 0 0
+exit
+line vty 0 4
+ transport input ssh
+ login local
+exit
+end
+write memory
+```
+
+---
+
+# Step 3 — Interface addressing and descriptions
+
+## On CORE
+
+```bash
+enable
+configure terminal
+interface GigabitEthernet0/0/0
+ description TO-EDGE-Gi0/0/1 TRANSIT-198.18.74.0/30
+ ip address 198.18.74.2 255.255.255.252
+ ip ospf priority 74
+ no shutdown
+exit
+
+interface GigabitEthernet0/0/1
+ description TO-ALS-VLAN1-PC-NET-198.18.74.128/26
+ ip address 198.18.74.190 255.255.255.192
+ no shutdown
+exit
+end
+write memory
+```
+
+## On EDGE
+
+```bash
+enable
+configure terminal
+interface GigabitEthernet0/0/0
+ description TO-REMOTE-203.0.113.0/24
+ ip address 203.0.113.74 255.255.255.0
+ no shutdown
+exit
+
+interface GigabitEthernet0/0/1
+ description TO-CORE-Gi0/0/0 TRANSIT-198.18.74.0/30
+ ip address 198.18.74.1 255.255.255.252
+ no shutdown
+exit
+
+interface GigabitEthernet0/0/2
+ description TO-VM-NET-198.18.74.32/28
+ ip address 198.18.74.33 255.255.255.240
+ no shutdown
+exit
+end
+write memory
+```
+
+## On ALS
+
+```bash
+enable
+configure terminal
+interface Vlan1
+ description MGMT-SVI-PC-NET-198.18.74.128/26
+ ip address 198.18.74.189 255.255.255.192
+ no shutdown
+exit
+
+ip default-gateway 198.18.74.190
+end
+write memory
+```
+
+If you need the PC-facing switchport up:
+
+```bash
+enable
+configure terminal
+interface range Gi3/0/1 - 2
+ switchport mode access
+ spanning-tree portfast
+ no shutdown
+exit
+end
+write memory
+```
+
+---
+
+# Step 4 — Configure PC and VM hosts
+
+## PC
+
+Set manually:
+
+```text
+IP address: 198.18.74.129
+Mask: 255.255.255.192
+Gateway: 198.18.74.190
+```
+
+## VM
+
+Set manually:
+
+```text
+IP address: 198.18.74.46
+Mask: 255.255.255.240
+Gateway: 198.18.74.33
+```
+
+---
+
+# Step 5 — OSPF and default route
+
+The lab says process ID = U, EDGE router-id = U.0.0.0, CORE router-id = 0.0.0.U, advertise default route from EDGE, and make non-neighbor interfaces passive. 
+
+## On CORE
+
+```bash
+enable
+configure terminal
+router ospf 74
+ router-id 0.0.0.74
+ passive-interface default
+ no passive-interface GigabitEthernet0/0/0
+ network 198.18.74.0 0.0.0.3 area 0
+ network 198.18.74.128 0.0.0.63 area 0
+exit
+end
+write memory
+```
+
+## On EDGE
+
+```bash
+enable
+configure terminal
+ip route 0.0.0.0 0.0.0.0 203.0.113.254
+
+router ospf 74
+ router-id 74.0.0.0
+ passive-interface default
+ no passive-interface GigabitEthernet0/0/1
+ network 198.18.74.0 0.0.0.3 area 0
+ network 198.18.74.32 0.0.0.15 area 0
+ default-information originate
+exit
+end
+write memory
+```
+
+If OSPF was already running with wrong values, do this on both routers:
+
+```bash
+clear ip ospf process
+```show 
+
+Answer:
+
+```text
+yes
+```
+
+---
+
+# Step 6 — Pre-ACL verification
+
+Run these before ACLs so you know routing works.
+
+## On CORE
+
+```bash
+show ip ospf neighbor
+show ip ospf
+show ip ospf interface GigabitEthernet0/0/0
+show ip route
+ping 198.18.74.129
+ping 198.18.74.46
+ping 203.0.113.254
+```
+
+## On EDGE
+
+```bash
+show ip ospf neighbor
+show ip ospf
+show ip route
+ping 198.18.74.129
+ping 198.18.74.46
+ping 203.0.113.254
+```
+
+## On ALS
+
+```bash
+show ip interface brief
+ping 198.18.74.190
+ping 198.18.74.46
+ping 203.0.113.254
+```
+
+You should see FULL OSPF adjacency, CORE as DR on the transit link, and a default route on CORE pointing toward EDGE. 
+
+---
+
+# Step 7 — Policy 1: PROTECT-VM
+
+The lab says only the PC subnet `198.18.74.128/26` may reach the VM network, so place a standard ACL on EDGE outbound on Gi0/0/2, close to the destination. 
+
+## Configure on EDGE
+
+```bash
+enable
+configure terminal
+ip access-list standard PROTECT-VM
+ permit 198.18.74.128 0.0.0.63 log
+ deny any log
+exit
+
+interface GigabitEthernet0/0/2
+ ip access-group PROTECT-VM out
+ logging access-list
+exit
+end
+write memory
+```
+
+## Clear counters
+
+```bash
+clear access-list counters PROTECT-VM
+```
+
+## Test PROTECT-VM
+
+### From PC
+
+```bash
+ping 198.18.74.46
+```
+
+Expected: pass.
+
+### From CORE
+
+```bash
+ping 198.18.74.46
+```
+
+Expected: fail.
+
+### From CORE using PC-subnet source
+
+```bash
+ping 198.18.74.46 source 198.18.74.190
+```
+
+Expected: pass.
+
+## Verify on EDGE
+
+```bash
+show ip access-lists PROTECT-VM
+show ip interface GigabitEthernet0/0/2 | include PROTECT-VM
+show logging | include PROTECT-VM
+```
+
+---
+
+# Step 8 — Policy 2: PROTECT-PC
+
+This policy is spoof protection for the PC subnet. Packets arriving from EDGE that claim to have a source inside the PC subnet must be denied. Apply it on CORE, inbound on the transit-facing interface Gi0/0/0. That placement is shown by the lab’s spoofing explanation and diagram. 
+
+## Configure on CORE
+
+```bash
+enable
+configure terminal
+ip access-list standard PROTECT-PC
+ deny 198.18.74.128 0.0.0.63 log
+ permit any
+exit
+
+interface GigabitEthernet0/0/0
+ ip access-group PROTECT-PC in
+ logging access-list
+exit
+end
+write memory
+```
+
+## Create spoof test source on EDGE
+
+```bash
+enable
+configure terminal
+interface Loopback130
+ ip address 198.18.74.130 255.255.255.255
+exit
+end
+write memory
+```
+
+## Clear counters
+
+```bash
+clear access-list counters PROTECT-PC
+```
+
+## Test PROTECT-PC
+
+### Legit PC traffic
+
+From PC:
+
+```bash
+ping 198.18.74.190
+```
+
+Expected: pass.
+
+### Spoofed traffic
+
+From EDGE:
+
+```bash
+ping 198.18.74.129 source 198.18.74.130
+```
+
+Expected: fail.
+
+### Legit external traffic
+
+From EDGE:
+
+```bash
+ping 198.18.74.129 source 203.0.113.74
+```
+
+Expected: pass.
+
+## Verify on CORE
+
+```bash
+show ip access-lists PROTECT-PC
+show ip interface GigabitEthernet0/0/0 | include PROTECT-PC
+show logging | include PROTECT-PC
+```
+
+---
+
+# Step 9 — Policy 3: PROTECT-ALS
+
+The lab says only the PC subnet and the TFTP server may SSH to the switch management plane, using a standard ACL applied on Vlan1 inbound and as an access-class on VTY lines. 
+
+## Configure on ALS
+
+```bash
+enable
+configure terminal
+ip access-list standard PROTECT-ALS
+ permit 198.18.74.128 0.0.0.63 log
+ permit host 192.0.2.69 log
+ deny any log
+exit
+
+interface Vlan1
+ ip access-group PROTECT-ALS in
+ logging access-list
+exit
+
+line vty 0 4
+ access-class PROTECT-ALS in
+ transport input ssh
+ login local
+exit
+end
+write memory
+```
+
+## Clear counters
+
+```bash
+clear access-list counters PROTECT-ALS
+```
+
+## Test PROTECT-ALS
+
+### From PC
+
+```bash
+ssh -l admin 198.18.74.189
+```
+
+Expected: pass.
+
+### From VM
+
+```bash
+ssh -l admin 198.18.74.189
+```
+
+Expected: fail.
+
+### From CORE with non-PC source
+
+The lab example uses source `198.18.74.99`, so create that loopback first on CORE.
+
+```bash
+enable
+configure terminal
+interface Loopback99
+ ip address 198.18.74.99 255.255.255.255
+exit
+end
+write memory
+```
+
+Now test from CORE:
+
+```bash
+ssh -l admin 198.18.74.189 source 198.18.74.99
+```
+
+Expected: fail.
+
+### From TFTP server
+
+Your instructor may test this from the TFTP side. Expected: pass.
+
+## Verify on ALS
+
+```bash
+show ip access-lists PROTECT-ALS
+show ip interface Vlan1 | include PROTECT-ALS
+show running-config | section line vty
+show logging | include PROTECT-ALS
+```
+
+---
+
+# Step 10 — Save all device configs
+
+## On CORE
+
+```bash
+copy running-config startup-config
+```
+
+## On EDGE
+
+```bash
+copy running-config startup-config
+```
+
+## On ALS
+
+```bash
+copy running-config startup-config
+```
+
+---
+
+# Step 11 — Copy configs to TFTP server
+
+The lab says upload updated configs to the TFTP server. 
+
+## On CORE
+
+```bash
+copy startup-config tftp:
+```
+
+When prompted:
+
+```text
+Address or name of remote host? 192.0.2.69
+Destination filename? jawi0004-CORE.cfg
+```
+
+## On EDGE
+
+```bash
+copy startup-config tftp:
+```
+
+When prompted:
+
+```text
+Address or name of remote host? 192.0.2.69
+Destination filename? jawi0004-EDGE.cfg
+```
+
+## On ALS
+
+```bash
+copy startup-config tftp:
+```
+
+When prompted:
+
+```text
+Address or name of remote host? 192.0.2.69
+Destination filename? jawi0004-ALS.cfg
+```
+
+---
+
+# Step 12 — What to paste into w10-jawi0004.txt
+
+Paste this structure into your text file and then add your real command outputs under each section.
+
+```text
+=== CO1 – Policy #1 - PROTECT-VM Verification ===
+
+CORE# ping 198.18.74.46
+!-- FAIL
+
+CORE# ping 198.18.74.46 source 198.18.74.190
+!-- PASS
+
+jawi0004-EDGE# show ip access-lists PROTECT-VM
+
+jawi0004-EDGE# show ip interface GigabitEthernet0/0/2 | include PROTECT-VM
+
+jawi0004-EDGE# show logging | include PROTECT-VM
+
+!-- PROTECT-VM is applied outbound on Gi0/0/2 and both ACEs have hits as expected.
+
+
+=== CO2 – Policy #2 - PROTECT-PC Verification ===
+
+PC# ping 198.18.74.190
+!-- PASS
+
+EDGE# ping 198.18.74.129 source 198.18.74.130
+!-- FAIL
+
+EDGE# ping 198.18.74.129 source 203.0.113.74
+!-- PASS
+
+jawi0004-CORE# show ip access-lists PROTECT-PC
+
+jawi0004-CORE# show ip interface GigabitEthernet0/0/0 | include PROTECT-PC
+
+jawi0004-CORE# show logging | include PROTECT-PC
+
+!-- PROTECT-PC is applied inbound on Gi0/0/0 and prevents spoofed PC-subnet addresses.
+
+
+=== CO3 – Policy #3 - PROTECT-ALS Verification ===
+
+PC# ssh -l admin 198.18.74.189
+!-- PASS
+
+VM# ssh -l admin 198.18.74.189
+!-- FAIL
+
+CORE# ssh -l admin 198.18.74.189 source 198.18.74.99
+!-- FAIL
+
+jawi0004-ALS# show ip access-lists PROTECT-ALS
+
+jawi0004-ALS# show ip interface Vlan1 | include PROTECT-ALS
+
+jawi0004-ALS# show running-config | section line vty
+
+jawi0004-ALS# show logging | include PROTECT-ALS
+
+!-- PROTECT-ALS is applied inbound on Vlan1 and on the VTY lines; expected permit and deny hits are present.
+```
+
+---
+
+# Step 13 — Copy w10-jawi0004.txt to TFTP
+
+This depends on how your PC host is implemented in the lab. If your PC has a terminal with TFTP client, upload:
+
+```text
+w10-jawi0004.txt
+```
+
+to:
+
+```text
+192.0.2.69
+```
+
+If your PC is regular Windows/Linux, use its TFTP client or GUI and send the file to the server.
+
+---
+
+# Step 14 — Final verification commands
+
+Run these before demo.
+
+## CORE
+
+```bash
+show ip ospf neighbor
+show ip ospf
+show ip ospf interface GigabitEthernet0/0/0
+show ip route
+show ip access-lists PROTECT-PC
+show ip interface GigabitEthernet0/0/0 | include PROTECT-PC
+```
+
+## EDGE
+
+```bash
+show ip route
+show ip access-lists PROTECT-VM
+show ip interface GigabitEthernet0/0/2 | include PROTECT-VM
+show logging | include PROTECT-VM
+```
+
+## ALS
+
+```bash
+show ip interface brief
+show ip access-lists PROTECT-ALS
+show ip interface Vlan1 | include PROTECT-ALS
+show running-config | section line vty
+show logging | include PROTECT-ALS
+```
+
+---
+
+# Step 15 — Teacher/TFTP verification
+
+The lab says verify on the TFTP server with SSH and list files. 
+
+```bash
+ssh cisco@192.0.2.69
+```
+
+Then:
+
+```bash
+ls -l /var/tftp/*jawi0004*
+```
+
+You should see:
+
+* `w10-jawi0004.txt`
+* `jawi0004-CORE.cfg`
+* `jawi0004-EDGE.cfg`
+* `jawi0004-ALS.cfg`
+
+---
+
+# Fast command blocks by device
+
+## CORE full block
+
+```bash
+enable
+configure terminal
+hostname jawi0004-CORE
+enable secret class
+no ip domain-lookup
+ip domain-name cnap.cst
+username cisco privilege 15 secret cisco
+username admin privilege 15 secret cisco
+crypto key generate rsa modulus 1024
+ip ssh version 2
+ipv6 unicast-routing
+no ip tftp source-interface
+line con 0
+ logging synchronous
+ exec-timeout 0 0
+exit
+line vty 0 4
+ transport input telnet ssh
+ login local
+exit
+interface GigabitEthernet0/0/0
+ description TO-EDGE-Gi0/0/1 TRANSIT-198.18.74.0/30
+ ip address 198.18.74.2 255.255.255.252
+ ip ospf priority 74
+ no shutdown
+exit
+interface GigabitEthernet0/0/1
+ description TO-ALS-VLAN1-PC-NET-198.18.74.128/26
+ ip address 198.18.74.190 255.255.255.192
+ no shutdown
+exit
+router ospf 74
+ router-id 0.0.0.74
+ passive-interface default
+ no passive-interface GigabitEthernet0/0/0
+ network 198.18.74.0 0.0.0.3 area 0
+ network 198.18.74.128 0.0.0.63 area 0
+exit
+ip access-list standard PROTECT-PC
+ deny 198.18.74.128 0.0.0.63 log
+ permit any
+exit
+interface GigabitEthernet0/0/0
+ ip access-group PROTECT-PC in
+ logging access-list
+exit
+interface Loopback99
+ ip address 198.18.74.99 255.255.255.255
+exit
+end
+write memory
+```
+
+## EDGE full block
+
+```bash
+enable
+configure terminal
+hostname jawi0004-EDGE
+enable secret class
+no ip domain-lookup
+ip domain-name cnap.cst
+username cisco privilege 15 secret cisco
+username admin privilege 15 secret cisco
+crypto key generate rsa modulus 1024
+ip ssh version 2
+ipv6 unicast-routing
+no ip tftp source-interface
+line con 0
+ logging synchronous
+ exec-timeout 0 0
+exit
+line vty 0 4
+ transport input telnet ssh
+ login local
+exit
+interface GigabitEthernet0/0/0
+ description TO-REMOTE-203.0.113.0/24
+ ip address 203.0.113.74 255.255.255.0
+ no shutdown
+exit
+interface GigabitEthernet0/0/1
+ description TO-CORE-Gi0/0/0 TRANSIT-198.18.74.0/30
+ ip address 198.18.74.1 255.255.255.252
+ no shutdown
+exit
+interface GigabitEthernet0/0/2
+ description TO-VM-NET-198.18.74.32/28
+ ip address 198.18.74.33 255.255.255.240
+ no shutdown
+exit
+ip route 0.0.0.0 0.0.0.0 203.0.113.254
+router ospf 74
+ router-id 74.0.0.0
+ passive-interface default
+ no passive-interface GigabitEthernet0/0/1
+ network 198.18.74.0 0.0.0.3 area 0
+ network 198.18.74.32 0.0.0.15 area 0
+ default-information originate
+exit
+ip access-list standard PROTECT-VM
+ permit 198.18.74.128 0.0.0.63 log
+ deny any log
+exit
+interface GigabitEthernet0/0/2
+ ip access-group PROTECT-VM out
+ logging access-list
+exit
+interface Loopback130
+ ip address 198.18.74.130 255.255.255.255
+exit
+end
+write memory
+```
+
+## ALS full block
+
+```bash
+enable
+configure terminal
+hostname jawi0004-ALS
+enable secret class
+no ip domain-lookup
+ip domain-name cnap.cst
+username cisco privilege 15 secret cisco
+username admin privilege 15 secret cisco
+crypto key generate rsa modulus 1024
+ip ssh version 2
+vtp mode transparent
+line con 0
+ logging synchronous
+ exec-timeout 0 0
+exit
+line vty 0 4
+ transport input ssh
+ login local
+exit
+interface Vlan1
+ description MGMT-SVI-PC-NET-198.18.74.128/26
+ ip address 198.18.74.189 255.255.255.192
+ no shutdown
+ ip access-group PROTECT-ALS in
+ logging access-list
+exit
+ip default-gateway 198.18.74.190
+ip access-list standard PROTECT-ALS
+ permit 198.18.74.128 0.0.0.63 log
+ permit host 192.0.2.69 log
+ deny any log
+exit
+line vty 0 4
+ access-class PROTECT-ALS in
+ transport input ssh
+ login local
+exit
+end
+write memory
+```
+
+One small fix for ALS: if IOS rejects `ip access-group PROTECT-ALS in` before the ACL exists, enter the ACL first, then re-enter `interface Vlan1` and apply it.
+
+---
+
+# Most important test commands only
+
+```bash
+clear access-list counters PROTECT-VM
+clear access-list counters PROTECT-PC
+clear access-list counters PROTECT-ALS
+```
+
+```bash
+ping 198.18.74.46
+ping 198.18.74.46 source 198.18.74.190
+ping 198.18.74.129 source 198.18.74.130
+ping 198.18.74.129 source 203.0.113.74
+ssh -l admin 198.18.74.189
+ssh -l admin 198.18.74.189 source 198.18.74.99
+```
+
+If you want, I can next turn this into a **demo-only cheat sheet** with just the commands you run in front of the professor.

@@ -1,0 +1,873 @@
+Yes — here is the lab done in exact order, with `U = 74`, so all addresses are already filled in for you. I’m following the uploaded lab sheet and your topology: addressing, services, OSPF, ACL-VM, ACL-PC, verification, and what to save in the submission file. 
+
+Use your username in place of `jawi0004` if needed.
+
+---
+
+# W12 Extended ACL Lab — Step by Step
+
+## 0) Values for your lab
+
+Because `U = 74`, your addresses are:
+
+* EDGE g0/0/0 = `203.0.113.74/24`
+
+* EDGE g0/0/1 = `198.18.74.1/30`
+
+* EDGE g0/0/2 = `198.18.74.33/28`
+
+* CORE g0/0/0 = `198.18.74.2/30`
+
+* CORE g0/0/1 = `198.18.74.190/26`
+
+* ALS vlan1 = `198.18.74.189/26`
+
+* PC host = `198.18.74.129/26`
+
+* VM host = `198.18.74.46/28`
+
+* Remote gateway = `203.0.113.254`
+
+* TFTP = `192.0.2.69`
+
+* DNS = `192.0.2.53`
+
+* WEB = `192.0.2.80`
+
+OSPF process number = `74`
+Router IDs:
+
+* EDGE = `1.0.0.74`
+* CORE = `2.0.0.74` 
+
+---
+
+## 1) On your desktop create the required file
+
+Create this on your PC desktop:
+
+```text
+w12-acl-jawi0004.txt
+```
+
+The lab requires exactly one file like that for verification collection. 
+
+---
+
+## 2) Basic config on EDGE
+
+Console into EDGE first and paste this.
+
+```cisco
+enable
+conf t
+hostname jawi0004-EDGE
+enable secret class
+no ip domain-lookup
+
+line con 0
+ logging synchronous
+ exec-timeout 0 0
+
+ip domain-name cnap.cst
+username cisco privilege 15 secret cisco
+crypto key generate rsa modulus 1024
+ip ssh version 2
+
+line vty 0 4
+ transport input telnet ssh
+ login local
+
+ipv6 unicast-routing
+no ip tftp source-interface
+
+ip http server
+ip http secure-server
+ip http authentication local
+
+service timestamps log datetime msec localtime
+logging host 198.18.74.129
+logging trap debugging
+end
+wr
+```
+
+This matches the lab requirements for the base config, no TFTP source-interface, HTTP/HTTPS, local authentication, and syslog to the PC. 
+
+---
+
+## 3) Addressing and interface descriptions on EDGE
+
+Paste this on EDGE:
+
+```cisco
+enable
+conf t
+interface g0/0/0
+ description REMOTE
+ ip address 203.0.113.74 255.255.255.0
+ no shutdown
+
+interface g0/0/1
+ description TO-CORE
+ ip address 198.18.74.1 255.255.255.252
+ no shutdown
+
+interface g0/0/2
+ description TO-VM-SUBNET
+ ip address 198.18.74.33 255.255.255.240
+ no shutdown
+end
+wr
+```
+
+Now add the default route on EDGE:
+
+```cisco
+enable
+conf t
+ip route 0.0.0.0 0.0.0.0 203.0.113.254
+end
+wr
+```
+
+The lab says EDGE must originate or redistribute a default route into OSPF so the domain learns `0.0.0.0/0`. 
+
+---
+
+## 4) SSH from EDGE into CORE
+
+From EDGE:
+
+```cisco
+ssh -l cisco 198.18.74.2
+```
+
+Password:
+
+```text
+cisco
+```
+
+The lab says console to EDGE and SSH into CORE using `cisco/cisco`. 
+
+---
+
+## 5) Basic config on CORE
+
+After SSH into CORE, paste:
+
+```cisco
+enable
+conf t
+hostname jawi0004-CORE
+enable secret class
+no ip domain-lookup
+
+line con 0
+ logging synchronous
+ exec-timeout 0 0
+
+ip domain-name cnap.cst
+username cisco privilege 15 secret cisco
+crypto key generate rsa modulus 1024
+ip ssh version 2
+
+line vty 0 4
+ transport input telnet ssh
+ login local
+
+ipv6 unicast-routing
+no ip tftp source-interface
+
+ip http server
+ip http secure-server
+ip http authentication local
+
+service timestamps log datetime msec localtime
+logging host 198.18.74.129
+logging trap debugging
+end
+wr
+```
+
+---
+
+## 6) Addressing and interface descriptions on CORE
+
+Paste this on CORE:
+
+```cisco
+enable
+conf t
+interface g0/0/0
+ description TO-EDGE
+ ip address 198.18.74.2 255.255.255.252
+ no shutdown
+
+interface g0/0/1
+ description TO-ALS-PC-SUBNET
+ ip address 198.18.74.190 255.255.255.192
+ no shutdown
+end
+wr
+```
+
+---
+
+## 7) Configure ALS switch
+
+Console into the ALS switch and paste:
+
+```cisco
+enable
+conf t
+hostname jawi0004-ALS
+
+enable secret class
+no ip domain-lookup
+
+line con 0
+ logging synchronous
+ exec-timeout 0 0
+
+ip domain-name cnap.cst
+username cisco privilege 15 secret cisco
+crypto key generate rsa modulus 1024
+ip ssh version 2
+
+line vty 0 4
+ transport input telnet ssh
+ login local
+
+vtp mode transparent
+
+interface vlan 1
+ ip address 198.18.74.189 255.255.255.192
+ no shutdown
+
+ip default-gateway 198.18.74.190
+end
+wr
+```
+
+Make sure the PC-facing port and uplink port are up. If needed:
+
+```cisco
+enable
+conf t
+interface range g3/0/1-2
+ no shutdown
+end
+wr
+```
+
+enable
+conf t
+interface g3/0/1
+ description TO-CORE
+interface G3/0/2
+ description TO-PC
+end
+wr
+---
+The lab requires all interfaces UP/UP before continuing. 
+
+---
+
+## 8) Configure PC and VM host IPs
+
+## PC host
+
+Set:
+
+```text
+IP address: 198.18.74.129
+Mask:      255.255.255.192
+Gateway:   198.18.74.190
+DNS:       192.0.2.53
+```
+
+The lab explicitly says the PC should use DNS `192.0.2.53`. 
+
+## VM host
+
+Set:
+
+```text
+IP address: 198.18.74.46
+Mask:      255.255.255.240
+Gateway:   198.18.74.33
+```
+
+---
+
+## 9) Turn on real-time output display
+
+On console sessions you already see logs.
+If you are on SSH/VTY to routers, run:
+
+```cisco
+terminal monitor
+```
+
+Do this on EDGE and CORE if you want live ACL log messages while testing.
+
+---
+
+## 10) Configure OSPF on EDGE
+
+Paste on EDGE:
+
+```cisco
+enable
+conf t
+router ospf 74
+ router-id 1.0.0.74
+ passive-interface default
+ no passive-interface g0/0/1
+ network 198.18.74.0 0.0.0.3 area 0
+ network 198.18.74.32 0.0.0.15 area 0
+ default-information originate
+end
+wr
+```
+
+This follows the lab: process ID is `U`, router-id is manual, default route is advertised, and non-neighbor interfaces are passive. EDGE only forms OSPF neighborship on `g0/0/1`. 
+
+---
+
+## 11) Configure OSPF on CORE
+
+Paste on CORE:
+
+```cisco
+enable
+conf t
+router ospf 74
+ router-id 2.0.0.74
+ passive-interface default
+ no passive-interface g0/0/0
+ network 198.18.74.0 0.0.0.3 area 0
+ network 198.18.74.128 0.0.0.63 area 0
+end
+wr
+```
+
+CORE only neighbors with EDGE on `g0/0/0`, so `g0/0/1` should stay passive. 
+
+---
+
+## 12) Verify basic routing before ACLs
+
+On EDGE:
+
+```cisco
+show ip interface brief
+show ip ospf neighbor
+show ip route ospf
+show ip route
+```
+
+On CORE:
+
+```cisco
+show ip interface brief
+show ip ospf neighbor
+show ip route ospf
+show ip route
+```
+
+You want to see:
+
+* interfaces up/up
+* OSPF neighbor formed between EDGE and CORE
+* CORE learns default route through OSPF
+* EDGE knows `198.18.74.128/26`
+* CORE knows `198.18.74.32/28`
+
+---
+
+## 13) Policy #1 — ACL-VM on EDGE inbound g0/0/2
+
+The lab gives the ACL content and says it must be applied inbound on `GigabitEthernet0/0/2`, the VM-facing interface. 
+
+Paste on EDGE:
+
+```cisco
+enable
+conf t
+ip access-list extended ACL-VM
+ remark Block HTTP to remote web server
+ deny tcp 198.18.74.32 0.0.0.15 host 192.0.2.80 eq 80 log
+ remark Block HTTPS to remote web server
+ deny tcp 198.18.74.32 0.0.0.15 host 192.0.2.80 eq 443 log
+ remark Block TFTP to remote server
+ deny udp 198.18.74.32 0.0.0.15 host 192.0.2.69 eq 69 log
+ remark Block SSH to remote server
+ deny tcp 198.18.74.32 0.0.0.15 host 192.0.2.22 eq 22 log
+ remark Block ICMP echo to PC subnet
+ deny icmp 198.18.74.32 0.0.0.15 198.18.74.128 0.0.0.63 echo log
+ remark Permit all other traffic
+ permit ip any any log
+exit
+
+interface g0/0/2
+ ip access-group ACL-VM in
+end
+wr
+```
+
+---
+
+## 14) Verify ACL-VM binding
+
+On EDGE:
+
+```cisco
+show ip interface g0/0/2 | include ACL
+show ip access-lists ACL-VM
+```
+
+You should see the ACL applied inbound.
+
+---
+
+## 15) Clear ACL-VM counters before testing
+
+On EDGE:
+
+```cisco
+clear access-list counters ACL-VM
+```
+
+The lab says to clear counters before testing. 
+
+---
+
+## 16) Test Policy #1 from the VM host
+
+From the VM host, run these tests in order.
+
+### Denied tests
+
+```powershell
+curl http://192.0.2.80
+```
+
+```powershell
+curl -k https://192.0.2.80
+```
+
+If TFTP client is enabled on the VM:
+
+```cmd
+tftp -i 192.0.2.69 put C:\Users\Student\Desktop\test.txt
+```
+
+SSH test:
+
+```powershell
+ssh cisco@192.0.2.22
+```
+
+Ping test to PC subnet:
+
+```cmd
+ping 198.18.74.129
+```
+
+### Allowed test
+
+```powershell
+curl http://198.18.74.2
+```
+
+The lab expects those first five to be denied and HTTP to CORE to be allowed. 
+
+---
+
+## 17) Verify ACL-VM counters and logs
+
+On EDGE:
+
+```cisco
+show ip access-lists ACL-VM
+show logging | include ACL-VM|IPACCESSLOG
+```
+
+You want all ACL-VM lines to show matches. The lab says all lines should have matches and to check logging for deny/permit log entries. 
+
+---
+
+## 18) Policy #2 — ACL-PC placement
+
+The lab says you must determine router, interface, and direction for `ACL-PC`, and later its required binding check is:
+
+```cisco
+show ip interface GigabitEthernet0/0/1 | include ACL-PC
+```
+
+That means apply `ACL-PC` on **CORE**, **GigabitEthernet0/0/1**, **inbound**. That is also correct best practice because extended ACLs go near the source, and the PC subnet source is behind CORE `g0/0/1`. 
+
+---
+
+## 19) Configure ACL-PC on CORE inbound g0/0/1
+
+Paste on CORE:
+
+```cisco
+enable
+conf t
+ip access-list extended ACL-PC
+ remark Block DNS from specific host .129
+ deny udp host 198.18.74.129 host 192.0.2.53 eq 53 log
+ remark Block HTTP to TFTP server IP
+ deny tcp 198.18.74.128 0.0.0.63 host 192.0.2.69 eq 80 log
+ remark Block HTTPS to DNS server IP
+ deny tcp 198.18.74.128 0.0.0.63 host 192.0.2.53 eq 443 log
+ remark Permit all other traffic
+ permit ip any any log
+exit
+
+interface g0/0/1
+ ip access-group ACL-PC in
+end
+wr
+```
+
+This matches the lab sample ACL exactly, with your U substituted to 74. 
+
+---
+
+## 20) Verify ACL-PC binding
+
+On CORE:
+
+```cisco
+show ip interface g0/0/1 | include ACL
+show ip access-lists ACL-PC
+```
+
+---
+
+## 21) Clear ACL-PC counters before testing
+
+On CORE:
+
+```cisco
+clear access-list counters ACL-PC
+```
+
+---
+
+## 22) Test Policy #2 from the PC host
+
+Use the PC with DNS set to `192.0.2.53`.
+
+### Denied from host .129
+
+```cmd
+nslookup ns.cnap.cst
+```
+
+That should fail from `198.18.74.129`.
+
+### Allowed from another PC in same subnet
+
+If you have another PC in the subnet, for example `198.18.74.130/26`, run:
+
+```cmd
+nslookup ns.cnap.cst
+```
+
+That one should work.
+
+### Allowed to main web server
+
+```powershell
+curl http://192.0.2.80
+```
+
+### Denied HTTP to TFTP server IP
+
+```powershell
+curl http://192.0.2.69
+```
+
+### Denied HTTPS to DNS server IP
+
+```powershell
+curl -k https://192.0.2.53
+```
+
+### Allowed SSH
+
+```powershell
+ssh cisco@192.0.2.22
+```
+
+### Allowed TFTP
+
+```cmd
+tftp 192.0.2.69
+```
+
+The lab expects exactly those results. 
+
+---
+
+## 23) Verify ACL-PC counters and logs
+
+On CORE:
+
+```cisco
+show ip access-lists ACL-PC
+show logging | include ACL-PC|IPACCESSLOG
+```
+
+You want all ACEs to have matches. 
+
+---
+
+## 24) Commands to copy into `w12-acl-jawi0004.txt`
+
+Your file should contain the exact ops-only verification sections.
+
+## CO1
+
+```text
+=== CO1 – Policy #1 - ACL-VM Verification ===
+show ip access-lists ACL-VM
+show ip interface GigabitEthernet0/0/2 | include ACL-VM
+```
+
+## CO2
+
+```text
+=== CO2 – Policy #2 - ACL-PC Verification ===
+show ip access-lists ACL-PC
+show ip interface GigabitEthernet0/0/1 | include ACL-PC
+```
+
+Those headings and commands come directly from the lab. 
+
+---
+
+## 25) Good full ops-only capture sequence
+
+I recommend you run these and paste outputs into `w12-acl-jawi0004.txt`.
+
+## On EDGE
+
+```cisco
+show ip access-lists ACL-VM
+show ip interface g0/0/2 | include ACL-VM
+show logging | include ACL-VM|IPACCESSLOG
+show run | section ip access-list extended ACL-VM
+show run interface g0/0/2
+```
+
+## On CORE
+
+```cisco
+show ip access-lists ACL-PC
+show ip interface g0/0/1 | include ACL-PC
+show logging | include ACL-PC|IPACCESSLOG
+show run | section ip access-list extended ACL-PC
+show run interface g0/0/1
+```
+
+---
+
+## 26) Save syslog file
+
+The lab submission checklist says to upload:
+
+* `w12-acl-{username}.txt`
+* `12-{username}-syslog.txt`
+* running configs to TFTP 
+
+If your syslog server is the PC, save the syslog output as:
+
+```text
+12-jawi0004-syslog.txt
+```
+
+---
+
+## 27) Upload files to TFTP
+
+From each Cisco device, upload the running config.
+
+## From EDGE
+
+```cisco
+copy running-config tftp:
+Address or name of remote host []? 192.0.2.69
+Destination filename [jawi0004-EDGE-confg]? 12-jawi0004-EDGE-run.cfg
+```
+
+## From CORE
+
+```cisco
+copy running-config tftp:
+Address or name of remote host []? 192.0.2.69
+Destination filename [jawi0004-CORE-confg]? 12-jawi0004-CORE-run.cfg
+```
+
+Upload your text files from the PC to the same TFTP server.
+
+---
+
+## 28) Final verification on remote SSH server
+
+The lab says to verify with SSH to `192.0.2.22` and list files in `/var/tftp/`. 
+
+From a host allowed to SSH there, run:
+
+```powershell
+ssh cisco@192.0.2.22
+```
+
+Then on that server:
+
+```bash
+ls -l /var/tftp/*jawi0004*
+```
+
+You should see:
+
+* `w12-acl-jawi0004.txt`
+* `12-jawi0004-syslog.txt`
+* EDGE run config
+* CORE run config
+
+---
+
+# Exact final configs
+
+## EDGE final config block
+
+```cisco
+hostname jawi0004-EDGE
+enable secret class
+no ip domain-lookup
+ip domain-name cnap.cst
+username cisco privilege 15 secret cisco
+ip ssh version 2
+ipv6 unicast-routing
+no ip tftp source-interface
+ip http server
+ip http secure-server
+ip http authentication local
+service timestamps log datetime msec localtime
+logging host 198.18.74.129
+logging trap debugging
+ip route 0.0.0.0 0.0.0.0 203.0.113.254
+
+interface g0/0/0
+ description REMOTE
+ ip address 203.0.113.74 255.255.255.0
+ no shutdown
+
+interface g0/0/1
+ description TO-CORE
+ ip address 198.18.74.1 255.255.255.252
+ no shutdown
+
+interface g0/0/2
+ description TO-VM-SUBNET
+ ip address 198.18.74.33 255.255.255.240
+ ip access-group ACL-VM in
+ no shutdown
+
+router ospf 74
+ router-id 1.0.0.74
+ passive-interface default
+ no passive-interface g0/0/1
+ network 198.18.74.0 0.0.0.3 area 0
+ network 198.18.74.32 0.0.0.15 area 0
+ default-information originate
+
+ip access-list extended ACL-VM
+ remark Block HTTP to remote web server
+ deny tcp 198.18.74.32 0.0.0.15 host 192.0.2.80 eq 80 log
+ remark Block HTTPS to remote web server
+ deny tcp 198.18.74.32 0.0.0.15 host 192.0.2.80 eq 443 log
+ remark Block TFTP to remote server
+ deny udp 198.18.74.32 0.0.0.15 host 192.0.2.69 eq 69 log
+ remark Block SSH to remote server
+ deny tcp 198.18.74.32 0.0.0.15 host 192.0.2.22 eq 22 log
+ remark Block ICMP echo to PC subnet
+ deny icmp 198.18.74.32 0.0.0.15 198.18.74.128 0.0.0.63 echo log
+ remark Permit all other traffic
+ permit ip any any log
+```
+
+## CORE final config block
+
+```cisco
+hostname jawi0004-CORE
+enable secret class
+no ip domain-lookup
+ip domain-name cnap.cst
+username cisco privilege 15 secret cisco
+ip ssh version 2
+ipv6 unicast-routing
+no ip tftp source-interface
+ip http server
+ip http secure-server
+ip http authentication local
+service timestamps log datetime msec localtime
+logging host 198.18.74.129
+logging trap debugging
+
+interface g0/0/0
+ description TO-EDGE
+ ip address 198.18.74.2 255.255.255.252
+ no shutdown
+
+interface g0/0/1
+ description TO-ALS-PC-SUBNET
+ ip address 198.18.74.190 255.255.255.192
+ ip access-group ACL-PC in
+ no shutdown
+
+router ospf 74
+ router-id 2.0.0.74
+ passive-interface default
+ no passive-interface g0/0/0
+ network 198.18.74.0 0.0.0.3 area 0
+ network 198.18.74.128 0.0.0.63 area 0
+
+ip access-list extended ACL-PC
+ remark Block DNS from specific host .129
+ deny udp host 198.18.74.129 host 192.0.2.53 eq 53 log
+ remark Block HTTP to TFTP server IP
+ deny tcp 198.18.74.128 0.0.0.63 host 192.0.2.69 eq 80 log
+ remark Block HTTPS to DNS server IP
+ deny tcp 198.18.74.128 0.0.0.63 host 192.0.2.53 eq 443 log
+ remark Permit all other traffic
+ permit ip any any log
+```
+
+---
+
+# Most important lab answers
+
+`ACL-VM` goes on:
+
+```cisco
+EDGE g0/0/2 inbound
+```
+
+`ACL-PC` goes on:
+
+```cisco
+CORE g0/0/1 inbound
+```
+
+That matches the lab’s ACL-VM instruction and the required ACL-PC verification interface. 
+
+If you want, next I can make you a clean **ops-only final submission text** exactly ready to paste into `w12-acl-jawi0004.txt`.

@@ -1,0 +1,853 @@
+Yes — here is the lab in order with your exact values filled in.
+
+Your values are:
+
+* **username:** `jawi0004`
+* **U:** `74`
+* **file name:** `11-NAT-jawi0004.txt`
+
+So your addresses become:
+
+* **RA g0/0/0:** `203.0.113.74/24`
+* **RA g0/0/1:** `198.18.74.17/29`
+* **RB g0/0/0:** `10.74.18.1/28`
+* **RB g0/0/1:** `198.18.74.22/29`
+* **RB g0/0/2:** `172.16.9.33/28`
+* **RB loopback:** `192.168.74.1/24`
+* **VM:** `172.16.9.46/28`
+* **PC:** `10.74.18.14/28`
+* **Remote tester:** `203.0.113.254/24` 
+
+The lab also requires OSPF process **74**, router IDs **74.0.0.17** and **74.0.0.22**, PAT for `172.16.9.32/28`, static port-forwarding to `172.16.9.33:23` on TCP `2323`, and dynamic PAT pool `209.10.74.2–209.10.74.6/29`.  
+
+---
+
+## 0) Desktop prep
+
+Since the tools are already installed, do this part:
+
+### On the lab PC
+
+Open terminal and go to Desktop:
+
+```bash
+cd ~/Desktop
+```
+
+Create your NAT evidence file:
+
+```bash
+touch 11-NAT-jawi0004.txt
+```
+
+Open the YAML and replace variables:
+
+```bash
+nano ~/Desktop/w11-ospf.yaml
+```
+
+Replace:
+
+* `{username}` → `jawi0004`
+* `{U}` → `74`
+
+Save with:
+
+* `Ctrl+O`
+* `Enter`
+* `Ctrl+X`
+
+---
+
+## 1) Basic configuration
+
+Do this on **RA** first.
+
+### RA basic config
+
+```cisco
+enable
+configure terminal
+hostname jawi0004-RA
+enable secret class
+no ip domain-lookup
+service timestamps log datetime msec localtime
+line con 0
+ logging synchronous
+ exec-timeout 0 0
+exit
+ip domain-name cnap.cst
+username cisco privilege 15 secret cisco
+crypto key generate rsa modulus 1024
+ip ssh version 2
+line vty 0 4
+ transport input telnet ssh
+ login local
+exit
+ipv6 unicast-routing
+no ip tftp source-interface
+end
+write memory
+terminal monitor
+```
+
+If it asks during RSA key generation, answer:
+
+```cisco
+yes
+```
+
+---
+
+### RB basic config
+
+Console into **RB** and enter:
+
+```cisco
+enable
+configure terminal
+hostname jawi0004-RB
+enable secret class
+no ip domain-lookup
+service timestamps log datetime msec localtime
+line con 0
+ logging synchronous
+ exec-timeout 0 0
+exit
+ip domain-name cnap.cst
+username cisco privilege 15 secret cisco
+crypto key generate rsa modulus 1024
+ip ssh version 2
+line vty 0 4
+ transport input telnet ssh
+ login local
+exit
+ipv6 unicast-routing
+no ip tftp source-interface
+end
+write memory
+terminal monitor
+```
+
+---
+
+## 2) Addressing configuration
+
+The topology and addressing in the lab are exactly these networks.  
+
+### Configure RA interfaces
+
+```cisco
+enable
+configure terminal
+interface gigabitEthernet0/0/0
+ description OUTSIDE-to-REMOTE
+ ip address 203.0.113.74 255.255.255.0
+ no shutdown
+exit
+interface gigabitEthernet0/0/1
+ description INSIDE-to-RB
+ ip address 198.18.74.17 255.255.255.248
+ no shutdown
+exit
+end
+write memory
+```
+
+---
+
+### Configure RB interfaces and loopback
+
+```cisco
+enable
+configure terminal
+interface gigabitEthernet0/0/0
+ description LAN-to-PC
+ ip address 10.74.18.1 255.255.255.240
+ no shutdown
+exit
+interface gigabitEthernet0/0/1
+ description LINK-to-RA
+ ip address 198.18.74.22 255.255.255.248
+ no shutdown
+exit
+interface gigabitEthernet0/0/2
+ description VM-NET-for-static-port-forward
+ ip address 172.16.9.33 255.255.255.240
+ no shutdown
+exit
+interface loopback74
+ description PRIVATE-LOOPBACK
+ ip address 192.168.74.1 255.255.255.0
+exit
+end
+write memory
+```
+
+---
+
+### Check interfaces on both routers
+
+On **RA**:
+
+```cisco
+show ip interface brief
+```
+
+On **RB**:
+
+```cisco
+show ip interface brief
+```
+
+All used interfaces must be **up/up** before continuing. 
+
+---
+
+## 3) PC addressing
+
+Set the PC NIC manually to:
+
+* IP: `10.74.18.14`
+* Mask: `255.255.255.240`
+* Default gateway: `10.74.18.1`
+
+No lab command needed here unless your PC is Linux.
+
+---
+
+## 4) VM Linux addressing
+
+The lab says the VM must use `172.16.9.46/28`. 
+
+First find the VM NIC name:
+
+```bash
+ip a
+```
+
+Usually it is something like `ens33`, `ens160`, or `eth0`.
+
+Replace `ens33` below with your real interface name.
+
+### Set VM IP and gateway
+
+```bash
+sudo ip addr flush dev ens33
+sudo ip addr add 172.16.9.46/28 dev ens33
+sudo ip link set ens33 up
+sudo ip route add default via 172.16.9.33
+```
+
+### Set DNS server for NAT test
+
+The lab says to use DNS server `192.0.2.53`. 
+
+For temporary DNS:
+
+```bash
+echo "nameserver 192.0.2.53" | sudo tee /etc/resolv.conf
+```
+
+### Verify on VM
+
+```bash
+ip a
+ip route
+cat /etc/resolv.conf
+```
+
+---
+
+## 5) SSH from RA to RB
+
+The lab says to console to RA and SSH into RB using `cisco/cisco`. 
+
+From **RA**:
+
+```cisco
+ping 198.18.74.22
+ssh -l cisco 198.18.74.22
+```
+
+Password:
+
+```text
+cisco
+```
+
+---
+
+## 6) Services
+
+The lab requires:
+
+* RA = NTP master stratum 4
+* RB syncs to RA using directly connected IP
+* syslog to PC `10.74.18.14`
+* source interface = `g0/0/0`
+* severity informational
+* timestamps enabled 
+
+### Configure services on RA
+
+```cisco
+enable
+configure terminal
+ntp master 4
+logging host 10.74.18.14 transport udp port 514
+logging source-interface gigabitEthernet0/0/0
+logging trap informational
+service timestamps log datetime msec localtime
+end
+write memory
+```
+
+### Configure services on RB
+
+```cisco
+enable
+configure terminal
+ntp server 198.18.74.17
+logging host 10.74.18.14 transport udp port 514
+logging source-interface gigabitEthernet0/0/0
+logging trap informational
+service timestamps log datetime msec localtime
+end
+write memory
+```
+
+### Verify NTP
+
+On **RA**:
+
+```cisco
+show ntp status
+```
+
+On **RB**:
+
+```cisco
+show ntp associations
+show ntp status
+```
+
+---
+
+## 7) PC TFTP64 setup
+
+The lab says:
+
+* open **TFTP64**
+* set Base Directory to **Desktop**
+* enable **TFTP**
+* enable **Syslog** 
+
+So do exactly that before evidence collection.
+
+---
+
+## 8) Task 1 — OSPF
+
+The lab requires:
+
+* process ID `74`
+* RA router-id `74.0.0.17`
+* RB router-id `74.0.0.22`
+* originate default route on RA
+* RB should become DR by priority `74`
+* passive interfaces everywhere except the RA-RB neighbor link
+* reference bandwidth `10000`
+* Loopback74 as point-to-point
+* hello `3`, dead `6` on 198.18.74.16/29
+* RB interfaces to PC and VM priority `0` 
+
+### Configure OSPF on RA
+
+```cisco
+enable
+configure terminal
+ip route 0.0.0.0 0.0.0.0 203.0.113.254
+router ospf 74
+ router-id 74.0.0.17
+ auto-cost reference-bandwidth 10000
+ passive-interface default
+ no passive-interface gigabitEthernet0/0/1
+ network 198.18.74.16 0.0.0.7 area 0
+ default-information originate
+exit
+interface gigabitEthernet0/0/1
+ ip ospf hello-interval 3
+ ip ospf dead-interval 6
+exit
+end
+write memory
+```
+
+---
+
+### Configure OSPF on RB
+
+```cisco
+enable
+configure terminal
+router ospf 74
+ router-id 74.0.0.22
+ auto-cost reference-bandwidth 10000
+ passive-interface default
+ no passive-interface gigabitEthernet0/0/1
+ network 10.74.18.0 0.0.0.15 area 0
+ network 172.16.9.32 0.0.0.15 area 0
+ network 192.168.74.0 0.0.0.255 area 0
+ network 198.18.74.16 0.0.0.7 area 0
+exit
+interface gigabitEthernet0/0/1
+ ip ospf priority 74
+ ip ospf hello-interval 3
+ ip ospf dead-interval 6
+exit
+interface gigabitEthernet0/0/0
+ ip ospf priority 0
+exit
+interface gigabitEthernet0/0/2
+ ip ospf priority 0
+exit
+interface loopback74
+ ip ospf network point-to-point
+exit
+end
+write memory
+```
+
+---
+
+### Verify OSPF
+
+On **RA**:
+
+```cisco
+show ip ospf neighbor
+show ip ospf interface brief
+show ip route ospf
+show ip protocols
+```
+
+On **RB**:
+
+```cisco
+show ip ospf neighbor
+show ip ospf interface brief
+show ip route ospf
+show ip protocols
+```
+
+You should see adjacency up on the 198.18.74.16/29 link and RB as DR on that segment because its priority is 74. 
+
+
+
+
+▶️ Run the script
+python x_remote.py w11-ospf.yaml
+🚨 If it fails (common issues)
+1. “python not recognized”
+
+Use:
+
+python3 x_remote.py w11-ospf.yaml
+2. Permission / SSH issue
+
+Make sure:
+
+routers reachable (ping works)
+username/password in YAML correct (cisco / cisco)
+---
+
+## 9) Run CO1 collector
+
+The lab says to run:
+
+```bash
+python3 x-remote.py w11-ospf.yaml
+```
+
+and it will save `w11-ospf-jawi0004.txt`. 
+
+So from Desktop:
+
+```bash
+cd ~/Desktop
+python3 x-remote.py w11-ospf.yaml
+```
+
+---
+
+## 10) Task 2 — NAT Rule #1 PAT to exit interface
+
+The lab says:
+
+* NAT device is **RA**
+* `g0/0/1` = inside
+* `g0/0/0` = outside
+* ACL 16 for `172.16.9.32/28`
+* overload on exit interface public IP 
+
+### Configure NAT rule #1 on RA
+
+```cisco
+enable
+configure terminal
+interface gigabitEthernet0/0/1
+ ip nat inside
+exit
+interface gigabitEthernet0/0/0
+ ip nat outside
+exit
+access-list 16 permit 172.16.9.32 0.0.0.15
+ip nat inside source list 16 interface gigabitEthernet0/0/0 overload
+end
+write memory
+```
+
+---
+
+### Test from VM Linux
+
+DNS lookup:
+
+```bash
+nslookup www.cnap.cst 192.0.2.53
+```
+
+Ping:
+
+```bash
+ping -c 4 www.cnap.cst
+```
+
+If name does not resolve automatically, test directly too:
+
+```bash
+ping -c 4 192.0.2.80
+```
+
+---
+
+### Verify NAT on RA
+
+```cisco
+show ip nat translations
+show ip access-lists 16
+show ip nat statistics
+```
+
+For CO2, your file must contain a section labeled exactly:
+
+```text
+=== CO2 – PAT to Exit Interface Verification ===
+```
+
+Then paste those outputs under it. The lab wants translation entries, ACL hits, and NAT statistics. 
+
+You can add this comment line in the file:
+
+```text
+!-- PAT to exit interface functioning; ICMP translations and ACL verified.
+```
+
+---
+
+## 11) Task 3 — NAT Rule #2 static port-forwarding
+
+The lab says:
+
+* Internet users connect to `203.0.113.74` TCP port `2323`
+* that forwards to internal `172.16.9.33` port `23`
+* protocol is TCP 
+
+### Configure static port-forward on RA
+
+```cisco
+enable
+configure terminal
+ip nat inside source static tcp 172.16.9.33 23 203.0.113.74 2323
+end
+write memory
+```
+
+That is the exact rule you need.
+
+---
+
+### Testing for Task 3
+
+You need a partner or instructor for this. The lab says keep the Telnet sessions open while collecting output. 
+
+#### From your PC to partner router public IP
+
+```text
+telnet 203.0.113.P
+```
+
+#### From your PC to partner RB through NAT
+
+```text
+telnet 203.0.113.P 2323
+```
+
+#### From partner PC to your router public IP
+
+```text
+telnet 203.0.113.74
+```
+
+#### From partner PC to your RB through NAT
+
+```text
+telnet 203.0.113.74 2323
+```
+
+Log in with:
+
+* username: `cisco`
+* password: `cisco`
+
+Keep those sessions open.
+
+---
+
+### Verify Task 3
+
+On **RA**:
+
+```cisco
+show ip nat translations
+```
+
+On **RB**:
+
+```cisco
+show tcp brief
+show users
+```
+
+For CO3, add this header to `11-NAT-jawi0004.txt`:
+
+```text
+=== CO3 – Static Port Forwarding Verification ===
+```
+
+Then paste the outputs. The lab wants the static NAT entry, TCP listener/session info, and active Telnet users. 
+
+Suggested comment line:
+
+```text
+!-- Static port-forward for Telnet to 172.16.9.33:23 verified; TCP listener and sessions confirmed.
+```
+
+---
+
+## 12) Task 4 — NAT Rule #3 dynamic PAT with address pool
+
+The lab requires:
+
+* inside network = `10.74.18.0/28`
+* ACL 18 permit that subnet
+* pool name = `NAT_POOL`
+* addresses `209.10.74.2` to `209.10.74.6`
+* mask `/29`
+* overload using the pool 
+
+### Configure NAT pool on RA
+
+```cisco
+enable
+configure terminal
+access-list 18 permit 10.74.18.0 0.0.0.15
+ip nat pool NAT_POOL 209.10.74.2 209.10.74.6 netmask 255.255.255.248
+ip nat inside source list 18 pool NAT_POOL overload
+end
+write memory
+```
+
+`g0/0/1` is already inside and `g0/0/0` is already outside from Task 2, so do not remove that.
+
+---
+
+### Test Task 4 from PC
+
+The lab wants:
+
+1. ICMP ping to `192.0.2.69`
+2. TFTP upload to the server, for example your `11-NAT-jawi0004.txt` file. 
+
+#### ICMP test from PC
+
+```text
+ping 192.0.2.69
+```
+
+#### TFTP upload from Windows PC
+
+Open Command Prompt in Desktop folder, then run:
+
+```cmd
+tftp -i 192.0.2.69 put 11-NAT-jawi0004.txt
+```
+
+If your TFTP server in the lab expects another remote address, use the one your instructor/lab setup provides, but the lab specifically says generate TFTP traffic and verify UDP port 69 translation. 
+
+---
+
+### Verify Task 4 on RA
+
+```cisco
+show ip nat translations
+show ip nat statistics
+show ip access-lists 18
+```
+
+For CO4, add this header:
+
+```text
+=== CO4 – Dynamic PAT Pool Verification ===
+```
+
+Then paste those outputs.
+
+Suggested comment line:
+
+```text
+!-- Dynamic PAT pool NAT_POOL functioning; ICMP and TFTP translations verified.
+```
+
+The lab wants to see:
+
+* ICMP translation
+* UDP translation for port 69
+* ACL 18 hit count at least 2 
+
+---
+
+## 13) Save router configs to TFTP
+
+The lab wants router configs uploaded to the PC TFTP server.  
+
+Assuming TFTP64 is running on your PC `10.74.18.14` and Base Directory is Desktop:
+
+### From RA
+
+```cisco
+copy running-config tftp:
+```
+
+When prompted:
+
+```text
+Address or name of remote host []? 10.74.18.14
+Destination filename [jawi0004-RA-confg]? 11-RA-jawi0004.cfg
+```
+
+### From RB
+
+```cisco
+copy running-config tftp:
+```
+
+When prompted:
+
+```text
+Address or name of remote host []? 10.74.18.14
+Destination filename [jawi0004-RB-confg]? 11-RB-jawi0004.cfg
+```
+
+---
+
+## 14) Submit verification files to TFTP
+
+You need:
+
+* `w11-ospf-jawi0004.txt`
+* `11-NAT-jawi0004.txt`
+* syslog file renamed as:
+
+  * `11-SYSLOG-jawi0004.txt` for OSPF part
+  * `11-NAT-SYSLOG-jawi0004.txt` for NAT part if your instructor wants separate NAT syslog naming  
+
+If your syslog is in TFTP64 and saved on Desktop, rename it there and upload with TFTP if needed.
+
+---
+
+## 15) Quick final verification checklist
+
+### On RA
+
+```cisco
+show ip ospf neighbor
+show ip route
+show ip nat translations
+show ip nat statistics
+show ip access-lists 16
+show ip access-lists 18
+show ntp status
+```
+
+### On RB
+
+```cisco
+show ip ospf neighbor
+show ip route
+show ntp status
+show tcp brief
+show users
+```
+
+### On VM
+
+```bash
+nslookup www.cnap.cst 192.0.2.53
+ping -c 4 www.cnap.cst
+```
+
+### On PC
+
+```text
+ping 192.0.2.69
+tftp -i 192.0.2.69 put 11-NAT-jawi0004.txt
+```
+
+---
+
+## 16) Very important notes
+
+Use these exact names:
+
+* `11-NAT-jawi0004.txt`
+* `w11-ospf-jawi0004.txt`
+
+Your loopback should be:
+
+```cisco
+interface loopback74
+```
+
+Your OSPF process is:
+
+```cisco
+router ospf 74
+```
+
+Your public interface IP is:
+
+```cisco
+203.0.113.74
+```
+
+Your NAT pool is:
+
+```cisco
+209.10.74.2 - 209.10.74.6 /29
+```
+
+All of that matches the lab requirements with your `U = 74`.   
+
+If you want, next I can give you a **clean copy-paste version with only commands**, separated into **RA / RB / VM / PC** blocks.
